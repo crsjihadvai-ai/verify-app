@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Device & IP Verification</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 20px;
+    }
+    .card {
+      max-width: 440px;
+      margin: 0 auto;
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 20px;
+      border: 1px solid #334155;
+    }
+    h2 { margin-top: 0; font-size: 20px; }
+    .row { margin: 10px 0; font-size: 14px; color: #cbd5e1; }
+    button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 14px;
+      border: none;
+      border-radius: 10px;
+      background: #22c55e;
+      color: #052e16;
+      font-weight: bold;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .status {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0f172a;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>ডিভাইস ও IP ভেরিফিকেশন</h2>
+    <div class="row" id="userInfo">Telegram তথ্য লোড হচ্ছে...</div>
+    <div class="row" id="fpInfo">ডিভাইস ফিঙ্গারপ্রিন্ট তৈরি হচ্ছে...</div>
+    <button id="verifyBtn">Verify Now</button>
+    <div class="status" id="resultBox">অপেক্ষমাণ...</div>
+  </div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
+
+    const BACKEND_URL = "https://YOUR_DOMAIN_OR_NGROK_URL/api/verify";
+
+    async function getDeviceFingerprint() {
+      const data = [
+        navigator.userAgent,
+        navigator.language,
+        navigator.platform,
+        screen.width + "x" + screen.height,
+        screen.colorDepth,
+        Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+        navigator.hardwareConcurrency || 0,
+        navigator.deviceMemory || 0
+      ].join("|");
+
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
+      return Array.from(new Uint8Array(buf))
+        .map(b => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    let deviceId = "";
+    (async () => {
+      deviceId = await getDeviceFingerprint();
+      const u = tg.initDataUnsafe?.user;
+      document.getElementById("userInfo").textContent =
+        u ? `User: ${u.first_name || ""} (@${u.username || "none"}) | ID: ${u.id}`
+          : "Telegram user পাওয়া যায়নি (Mini App থেকে খুলুন)";
+      document.getElementById("fpInfo").textContent =
+        `Device Hash: ${deviceId.slice(0, 16)}...`;
+    })();
+
+    document.getElementById("verifyBtn").addEventListener("click", async () => {
+      const box = document.getElementById("resultBox");
+      box.textContent = "যাচাই করা হচ্ছে...";
+
+      try {
+        const res = await fetch(BACKEND_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            initData: tg.initData,
+            device_id: deviceId,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || ""
+          })
+        });
+
+        const data = await res.json();
+        box.textContent = JSON.stringify(data, null, 2);
+
+        if (data.ok) {
+          tg.sendData(JSON.stringify({ verified: true, risk: data.risk }));
+        }
+      } catch (err) {
+        box.textContent = "Error: " + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
